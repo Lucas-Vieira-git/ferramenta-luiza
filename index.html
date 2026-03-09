@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Preview Visual | Validação de Layout</title>
+    
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    
+    <style>
+        /* Estrutura base */
+        body, html {
+            margin: 0; padding: 0; height: 100vh;
+            display: flex; flex-direction: column;
+            background-color: #1a1a1a; overflow: hidden;
+        }
+
+        /* Área de Trabalho */
+        #workspace {
+            flex: 1; display: flex; justify-content: center; align-items: center;
+            background-color: #242424;
+            background-image: 
+                linear-gradient(45deg, #2a2a2a 25%, transparent 25%, transparent 75%, #2a2a2a 75%, #2a2a2a), 
+                linear-gradient(45deg, #2a2a2a 25%, transparent 25%, transparent 75%, #2a2a2a 75%, #2a2a2a);
+            background-size: 20px 20px; background-position: 0 0, 10px 10px;
+            overflow: auto; padding: 20px;
+        }
+
+        /* A Prancheta (Artboard) */
+        #artboard {
+            position: relative; width: 100%; height: 100%;
+            background-color: #000; overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            transition: width 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), 
+                        height 0.4s cubic-bezier(0.25, 0.8, 0.25, 1),
+                        border-radius 0.4s ease;
+        }
+
+        /* Camada Base (Fundo) */
+        #bg-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-position: center; background-repeat: no-repeat;
+            background-size: cover; z-index: 1; transition: opacity 0.1s ease-out;
+        }
+
+        /* Contêiner para Múltiplas Sobreposições */
+        #overlays-container {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 2;
+        }
+
+        /* Item de Sobreposição Individual */
+        .overlay-item {
+            position: absolute; cursor: grab;
+            transition: opacity 0.1s ease-out, border 0.1s ease-out;
+            max-width: 100%; max-height: 100%;
+            width: auto; height: auto;
+            object-fit: contain;
+        }
+        .overlay-item:active { cursor: grabbing; box-shadow: 0 0 10px rgba(255,255,255,0.5); }
+        .overlay-item.active-element { border: 2px dashed #0d6efd; box-shadow: 0 0 15px rgba(13, 110, 253, 0.5); }
+
+        input[type="file"] { display: none; }
+    </style>
+</head>
+<body>
+
+    <header class="d-flex flex-wrap justify-content-between align-items-center p-3 bg-dark text-white shadow" style="z-index: 10;">
+        <div class="d-flex align-items-center mb-2 mb-xl-0">
+            <h1 class="h5 mb-0 fw-bold text-primary">Design<span class="text-white">Checker</span></h1>
+        </div>
+        
+        <div class="btn-group mb-2 mb-xl-0" role="group">
+            <button type="button" class="btn btn-outline-light btn-sm active btn-res" data-width="100%" data-height="100%">
+                🖥️ Desktop (~1920x1080)
+            </button>
+            <button type="button" class="btn btn-outline-light btn-sm btn-res" data-width="768px" data-height="1024px">
+                📱 Tablet (768x1024)
+            </button>
+            <button type="button" class="btn btn-outline-light btn-sm btn-res" data-width="375px" data-height="812px">
+                📱 Celular (375x812)
+            </button>
+        </div>
+        
+        <div class="d-flex align-items-center gap-2">
+            
+            <div class="dropdown">
+                <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" id="dropdownAjustes" data-bs-toggle="dropdown" aria-expanded="false" data-bs-auto-close="outside">
+                    ⚙️ Ajustes Ativos
+                </button>
+                <div class="dropdown-menu dropdown-menu-end p-3 shadow" aria-labelledby="dropdownAjustes" style="width: 320px;">
+                    
+                    <div class="mb-2 text-muted small text-center" id="active-element-label">Selecione um elemento ou fundo</div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold mb-1 text-primary">Ajustando camada:</label>
+                        <div class="btn-group w-100" role="group">
+                            <input type="radio" class="btn-check target-layer-radio" name="targetLayer" id="target-bg" value="bg" autocomplete="off" checked>
+                            <label class="btn btn-outline-primary btn-sm" for="target-bg">Fundo</label>
+
+                            <input type="radio" class="btn-check target-layer-radio" name="targetLayer" id="target-overlays" value="overlays" autocomplete="off">
+                            <label class="btn btn-outline-primary btn-sm" for="target-overlays">Sobreposições</label>
+                        </div>
+                    </div>
+                    
+                    <hr class="dropdown-divider my-2">
+                    
+                    <div id="controls-bg" style="display: block;">
+                        <div class="mb-3">
+                            <label for="bg-behavior-select" class="form-label small fw-bold mb-1">Comportamento do Fundo</label>
+                            <select class="form-select form-select-sm" id="bg-behavior-select">
+                                <option value="cover" selected>Cortar e Preencher (Cover)</option>
+                                <option value="contain">Conter Inteiro (Contain)</option>
+                                <option value="100% 100%">Esticar Forçado (100% 100%)</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label for="bg-opacity-slider" class="form-label small fw-bold mb-1">Opacidade do Fundo</label>
+                            <div class="d-flex align-items-center gap-2">
+                                <input type="range" class="form-range" id="bg-opacity-slider" min="0" max="1" step="0.05" value="1">
+                                <span id="bg-opacity-value" class="small text-muted" style="min-width: 35px;">100%</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="controls-overlays" style="display: none;">
+                        
+                        <div class="mb-3 bg-light p-2 rounded border border-primary-subtle">
+                            <label for="overlay-anchor-select" class="form-label small fw-bold mb-1 text-primary">📍 Ponto de Ancoragem</label>
+                            <select class="form-select form-select-sm" id="overlay-anchor-select">
+                                <option value="center" selected>Centro (Flutuante livre)</option>
+                                <option value="top-left">Topo Esquerda (Fixo)</option>
+                                <option value="top-right">Topo Direita (Fixo)</option>
+                                <option value="bottom-left">Base Esquerda (Fixo)</option>
+                                <option value="bottom-right">Base Direita (Fixo)</option>
+                            </select>
+                            <div class="form-text" style="font-size: 0.65rem;">Ancora o elemento nas bordas para simular responsividade real de ícones.</div>
+                        </div>
+
+                        <div class="mb-2">
+                            <label for="overlay-behavior-select" class="form-label small fw-bold mb-1">Comportamento da Imagem</label>
+                            <select class="form-select form-select-sm" id="overlay-behavior-select">
+                                <option value="responsive" selected>Responsivo (Escalar com a tela)</option>
+                                <option value="original">Tamanho Original (Ignorar limites)</option>
+                            </select>
+                        </div>
+                        <div class="mb-2">
+                            <label for="overlay-scale-slider" class="form-label small fw-bold mb-1">Escala (Size)</label>
+                            <div class="d-flex align-items-center gap-2">
+                                <input type="range" class="form-range" id="overlay-scale-slider" min="0.1" max="5" step="0.05" value="1">
+                                <span id="overlay-scale-value" class="small text-muted" style="min-width: 35px;">100%</span>
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <label for="overlay-opacity-slider" class="form-label small fw-bold mb-1">Opacidade</label>
+                            <div class="d-flex align-items-center gap-2">
+                                <input type="range" class="form-range" id="overlay-opacity-slider" min="0" max="1" step="0.05" value="1">
+                                <span id="overlay-opacity-value" class="small text-muted" style="min-width: 35px;">100%</span>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+            <div class="vr bg-secondary mx-1 d-none d-md-block"></div>
+
+            <label class="btn btn-outline-light btn-sm d-flex align-items-center cursor-pointer mb-0">
+                Fundo
+                <input type="file" id="upload-bg" accept="image/*">
+            </label>
+            <label class="btn btn-primary btn-sm d-flex align-items-center cursor-pointer mb-0">
+                Adicionar Asset
+                <input type="file" id="upload-overlay" accept="image/*" multiple>
+            </label>
+        </div>
+    </header>
+
+    <main id="workspace">
+        <div id="artboard">
+            <div id="empty-state" class="position-absolute w-100 h-100 d-flex flex-column justify-content-center align-items-center text-secondary text-center" style="z-index: 0;">
+                <p class="mb-0">Faça o upload do Fundo e Adicione Assets.</p>
+                <small>Use a "Ancoragem" no menu de ajustes para fixar elementos nos cantos.</small>
+            </div>
+
+            <div id="bg-layer"></div>
+            <div id="overlays-container"></div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const uploadBg = document.getElementById('upload-bg');
+            const uploadOverlay = document.getElementById('upload-overlay');
+            const bgLayer = document.getElementById('bg-layer');
+            const overlaysContainer = document.getElementById('overlays-container');
+            const emptyState = document.getElementById('empty-state');
+            const artboard = document.getElementById('artboard');
+            const resButtons = document.querySelectorAll('.btn-res');
+
+            // --- 1. RESOLUÇÕES ---
+            resButtons.forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    resButtons.forEach(b => b.classList.remove('active'));
+                    e.currentTarget.classList.add('active');
+                    const width = e.currentTarget.getAttribute('data-width');
+                    const height = e.currentTarget.getAttribute('data-height');
+                    artboard.style.width = width;
+                    artboard.style.height = height;
+                    artboard.style.borderRadius = (width === '100%') ? '0' : '32px';
+                });
+            });
+
+            // --- 2. ESTADO GERAL ---
+            const targetRadios = document.querySelectorAll('.target-layer-radio');
+            const controlsBg = document.getElementById('controls-bg');
+            const controlsOverlays = document.getElementById('controls-overlays');
+            const activeElementLabel = document.getElementById('active-element-label');
+
+            const bgBehaviorSelect = document.getElementById('bg-behavior-select');
+            const bgOpacitySlider = document.getElementById('bg-opacity-slider');
+            const bgOpacityValue = document.getElementById('bg-opacity-value');
+
+            const overlayAnchorSelect = document.getElementById('overlay-anchor-select'); // NOVO
+            const overlayBehaviorSelect = document.getElementById('overlay-behavior-select');
+            const overlayOpacitySlider = document.getElementById('overlay-opacity-slider');
+            const overlayOpacityValue = document.getElementById('overlay-opacity-value');
+            const overlayScaleSlider = document.getElementById('overlay-scale-slider');
+            const overlayScaleValue = document.getElementById('overlay-scale-value');
+
+            // ESTADO: Substituímos left/top (%) por Anchor, offsetX (px) e offsetY (px)
+            const layerState = {
+                bg: { opacity: 1, behavior: 'cover' },
+                overlays: {}
+            };
+
+            let currentTarget = 'bg';
+            let activeOverlayId = null; 
+            let activeOverlayElement = null;
+
+            // Aplica as regras reais de CSS (A mágica da Ancoragem)
+            const applyAnchorStyles = (el, state) => {
+                // Reseta todas as posições primeiro
+                el.style.top = 'auto'; el.style.bottom = 'auto';
+                el.style.left = 'auto'; el.style.right = 'auto';
+                el.style.transform = 'none';
+
+                if (state.anchor === 'top-left') {
+                    el.style.top = state.offsetY + 'px';
+                    el.style.left = state.offsetX + 'px';
+                } else if (state.anchor === 'top-right') {
+                    el.style.top = state.offsetY + 'px';
+                    el.style.right = state.offsetX + 'px';
+                } else if (state.anchor === 'bottom-left') {
+                    el.style.bottom = state.offsetY + 'px';
+                    el.style.left = state.offsetX + 'px';
+                } else if (state.anchor === 'bottom-right') {
+                    el.style.bottom = state.offsetY + 'px';
+                    el.style.right = state.offsetX + 'px';
+                } else if (state.anchor === 'center') {
+                    el.style.top = '50%';
+                    el.style.left = '50%';
+                    el.style.transform = `translate(calc(-50% + ${state.offsetX}px), calc(-50% + ${state.offsetY}px))`;
+                }
+            };
+
+            const updateUIFromState = () => {
+                activeOverlayElement && activeOverlayElement.classList.remove('active-element');
+                if (currentTarget === 'bg') {
+                    controlsBg.style.display = 'block'; controlsOverlays.style.display = 'none';
+                    activeElementLabel.textContent = 'Fundo Selecionado';
+                    activeOverlayId = null; activeOverlayElement = null;
+                } else {
+                    controlsBg.style.display = 'none'; controlsOverlays.style.display = 'block';
+                    if (activeOverlayId && layerState.overlays[activeOverlayId]) {
+                        restoreOverlayControls(activeOverlayId);
+                    } else {
+                        activeElementLabel.textContent = 'Clique em uma sobreposição';
+                    }
+                }
+            };
+
+            const restoreOverlayControls = (overlayId) => {
+                activeOverlayElement && activeOverlayElement.classList.remove('active-element');
+                const state = layerState.overlays[overlayId];
+                activeOverlayId = overlayId;
+                activeOverlayElement = document.getElementById(overlayId);
+                activeOverlayElement.classList.add('active-element');
+
+                activeElementLabel.textContent = `Asset Ativo: ${state.name}`;
+                overlayAnchorSelect.value = state.anchor;
+                overlayOpacitySlider.value = state.opacity;
+                overlayOpacityValue.textContent = Math.round(state.opacity * 100) + '%';
+                overlayBehaviorSelect.value = state.behavior;
+                overlayScaleSlider.value = state.scale;
+                overlayScaleValue.textContent = Math.round(state.scale * 100) + '%';
+            };
+
+            targetRadios.forEach(radio => radio.addEventListener('change', (e) => { currentTarget = e.target.value; updateUIFromState(); }));
+
+            // --- 3. DRAG AND DROP COM CÁLCULO DE ÂNCORA FIXA (PIXELS) ---
+            let dragTarget = null;
+            let dragStartX = 0, dragStartY = 0;
+            let initialOffsetX = 0, initialOffsetY = 0;
+
+            const makeOverlayDraggable = (overlayEl) => {
+                overlayEl.addEventListener('mousedown', (e) => {
+                    dragTarget = overlayEl;
+                    document.getElementById('target-overlays').checked = true;
+                    currentTarget = 'overlays'; updateUIFromState(); restoreOverlayControls(overlayEl.id);
+
+                    dragStartX = e.clientX; dragStartY = e.clientY;
+                    
+                    const state = layerState.overlays[overlayEl.id];
+                    initialOffsetX = state.offsetX;
+                    initialOffsetY = state.offsetY;
+                    e.preventDefault(); 
+                });
+            };
+
+            window.addEventListener('mousemove', (e) => {
+                if (!dragTarget) return;
+                const state = layerState.overlays[dragTarget.id];
+                
+                const dx = e.clientX - dragStartX;
+                const dy = e.clientY - dragStartY;
+                
+                // A matemática inverte dependendo de qual borda estamos ancorados!
+                if (state.anchor === 'top-left') {
+                    state.offsetX = initialOffsetX + dx;
+                    state.offsetY = initialOffsetY + dy;
+                } else if (state.anchor === 'top-right') {
+                    state.offsetX = initialOffsetX - dx; // Arrastar pra direita diminui a margem direita
+                    state.offsetY = initialOffsetY + dy;
+                } else if (state.anchor === 'bottom-left') {
+                    state.offsetX = initialOffsetX + dx;
+                    state.offsetY = initialOffsetY - dy; // Arrastar pra baixo diminui a margem inferior
+                } else if (state.anchor === 'bottom-right') {
+                    state.offsetX = initialOffsetX - dx;
+                    state.offsetY = initialOffsetY - dy;
+                } else if (state.anchor === 'center') {
+                    state.offsetX = initialOffsetX + dx;
+                    state.offsetY = initialOffsetY + dy;
+                }
+
+                applyAnchorStyles(dragTarget, state);
+            });
+
+            window.addEventListener('mouseup', () => { dragTarget = null; });
+
+
+            // --- 4. LISTENERS E UPLOADS ---
+            bgBehaviorSelect.addEventListener('change', function() { layerState.bg.behavior = this.value; bgLayer.style.backgroundSize = this.value; });
+            bgOpacitySlider.addEventListener('input', function() { layerState.bg.opacity = this.value; bgOpacityValue.textContent = Math.round(this.value * 100) + '%'; bgLayer.style.opacity = this.value; });
+
+            // Mudança de Âncora (Reseta para 20px de margem para evitar cálculos bruscos)
+            overlayAnchorSelect.addEventListener('change', function() {
+                if(!activeOverlayElement) return;
+                const state = layerState.overlays[activeOverlayId];
+                state.anchor = this.value;
+                // Se ancorou num canto, a margem padrão é 20px. Se centro, é 0.
+                state.offsetX = (this.value === 'center') ? 0 : 20;
+                state.offsetY = (this.value === 'center') ? 0 : 20;
+                applyAnchorStyles(activeOverlayElement, state);
+            });
+
+            overlayBehaviorSelect.addEventListener('change', function() {
+                if(!activeOverlayElement) return;
+                layerState.overlays[activeOverlayId].behavior = this.value;
+                if (this.value === 'responsive') {
+                    activeOverlayElement.style.maxWidth = '100%'; activeOverlayElement.style.maxHeight = '100%';
+                } else if (this.value === 'original') {
+                    activeOverlayElement.style.maxWidth = 'none'; activeOverlayElement.style.maxHeight = 'none';
+                }
+            });
+            overlayOpacitySlider.addEventListener('input', function() {
+                if(!activeOverlayElement) return;
+                layerState.overlays[activeOverlayId].opacity = this.value;
+                overlayOpacityValue.textContent = Math.round(this.value * 100) + '%';
+                activeOverlayElement.style.opacity = this.value;
+            });
+            overlayScaleSlider.addEventListener('input', function() {
+                if(!activeOverlayElement) return;
+                layerState.overlays[activeOverlayId].scale = this.value;
+                overlayScaleValue.textContent = Math.round(this.value * 100) + '%';
+                activeOverlayElement.style.width = (this.value * 100) + '%';
+            });
+
+            // UPLOADS
+            uploadBg.addEventListener('change', function() {
+                const file = this.files[0];
+                if (file) {
+                    const reader = new FileReader();
+                    reader.onload = (e) => { if (emptyState) emptyState.style.display = 'none'; bgLayer.style.backgroundImage = `url('${e.target.result}')`; };
+                    reader.readAsDataURL(file);
+                }
+            });
+
+            uploadOverlay.addEventListener('change', function() {
+                Array.from(this.files).forEach(file => {
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        if (emptyState) emptyState.style.display = 'none';
+                        const overlayId = 'overlay_' + Date.now();
+                        const newOverlayImg = document.createElement('img');
+                        newOverlayImg.id = overlayId;
+                        newOverlayImg.className = 'overlay-item';
+                        newOverlayImg.src = e.target.result;
+                        newOverlayImg.alt = file.name;
+                        newOverlayImg.draggable = false;
+                        
+                        // Inicializa o estado com Centro
+                        layerState.overlays[overlayId] = {
+                            name: file.name,
+                            opacity: 1, behavior: 'responsive', scale: 1,
+                            anchor: 'center', offsetX: 0, offsetY: 0
+                        };
+                        
+                        applyAnchorStyles(newOverlayImg, layerState.overlays[overlayId]);
+                        makeOverlayDraggable(newOverlayImg);
+                        overlaysContainer.appendChild(newOverlayImg);
+                        restoreOverlayControls(overlayId);
+                    };
+                    reader.readAsDataURL(file);
+                });
+            });
+
+            updateUIFromState();
+        });
+    </script>
+</body>
+</html>
